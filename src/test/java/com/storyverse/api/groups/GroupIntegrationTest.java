@@ -937,15 +937,13 @@ class GroupIntegrationTest {
 		return jdbc.sql("select email from auth.users where id = :id").param("id", idOf(token)).query(String.class).single();
 	}
 
-	/** Nome único para achar a conta na busca. */
-	String rename(String token, String prefix) {
-		String name = prefix + " " + UUID.randomUUID().toString().substring(0, 8);
+	/** Os dois se seguem, então um pode convidar o outro. */
+	void connect(String a, String b) {
 		jdbc.sql("""
-				update auth.users
-				   set raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || jsonb_build_object('name', cast(:name as text))
-				 where id = :id
-				""").param("name", name).param("id", idOf(token)).update();
-		return name;
+				insert into public.user_follows (follower_id, followee_id)
+				values (:a, :b), (:b, :a)
+				on conflict do nothing
+				""").param("a", idOf(a)).param("b", idOf(b)).update();
 	}
 
 	/** Grupo privado com mais gente (pelo link de convite). */
@@ -966,26 +964,23 @@ class GroupIntegrationTest {
 	}
 
 	@Test
-	void managersInviteByNameAndThePersonAcceptsUnderTheRuntimeRole() {
+	void managersInviteAConnectionAndThePersonAcceptsUnderTheRuntimeRole() {
 		String owner = member(), mod = member(), plain = member(), friend = member();
 		UUID groupId = privateGroupWith(owner, mod, plain);
 		groups.setRole(owner, groupId, idOf(mod), Map.of("role", "moderator"));
-		String name = rename(friend, "Bia Convite");
 
-		// Busca pelo pedaço do nome: a pessoa aparece sem convite e fora do grupo.
-		List<Map<String, Object>> found = asRuntimeUser(idOf(owner), () -> groups.inviteCandidates(owner, groupId, name.substring(4)));
-		assertEquals(1, found.size());
-		assertEquals(idOf(friend), found.get(0).get("id"));
-		assertEquals(Boolean.FALSE, found.get(0).get("is_member"));
-		assertEquals(Boolean.FALSE, found.get(0).get("invited"));
-		assertEquals(List.of(), groups.inviteCandidates(owner, groupId, "B"), "uma letra não busca");
+		assertEquals(List.of(), asRuntimeUser(idOf(owner), () -> groups.inviteCandidates(owner, groupId, "Bia")),
+				"não dá para procurar alguém pelo nome");
+		AuthException stranger = assertThrows(AuthException.class,
+				() -> asRuntimeUser(idOf(mod), () -> groups.invite(mod, groupId, Map.of("userId", idOf(friend).toString()))));
+		assertEquals(403, stranger.status());
+		connect(mod, friend);
 
-		// O moderador convida (RLS valendo); convidar de novo não duplica.
+		// O moderador convida a conexão (RLS valendo); convidar de novo não duplica.
 		List<Map<String, Object>> pending = asRuntimeUser(idOf(mod), () -> groups.invite(mod, groupId, Map.of("userId", idOf(friend).toString())));
 		assertEquals(List.of(idOf(friend)), pending.stream().map(p -> p.get("user_id")).toList());
 		asRuntimeUser(idOf(mod), () -> groups.invite(mod, groupId, Map.of("userId", idOf(friend).toString())));
 		assertEquals(1, groups.groupInvites(owner, groupId).size());
-		assertEquals(Boolean.TRUE, groups.inviteCandidates(owner, groupId, name).get(0).get("invited"));
 
 		// Ainda não entrou: só o convite, com o nome do grupo privado no sininho e na lista.
 		assertEquals(List.of(), groups.myGroups(friend));
@@ -1023,6 +1018,7 @@ class GroupIntegrationTest {
 		UUID groupId = privateGroupWith(owner, plain);
 
 		// Recusou: o convite e o aviso somem e não dá mais para aceitar.
+		connect(owner, ana);
 		groups.invite(owner, groupId, Map.of("userId", idOf(ana).toString()));
 		assertTrue(kinds(ana).contains("group_invite"));
 		asRuntimeUser(idOf(ana), () -> {
@@ -1036,6 +1032,7 @@ class GroupIntegrationTest {
 		assertFalse(isMember(owner, groupId, ana));
 
 		// Quem administra cancela o convite.
+		connect(owner, caio);
 		groups.invite(owner, groupId, Map.of("userId", idOf(caio).toString()));
 		asRuntimeUser(idOf(owner), () -> {
 			groups.cancelInvite(owner, groupId, idOf(caio));
@@ -1052,6 +1049,10 @@ class GroupIntegrationTest {
 		assertThrows(RuntimeException.class, () -> asRuntimeUser(idOf(plain), () -> jdbc.sql("""
 				insert into public.chat_invites (group_id, user_id, invited_by) values (:g, :u, :me)
 				""").param("g", groupId).param("u", idOf(outsider)).param("me", idOf(plain)).update()));
+		assertThrows(RuntimeException.class, () -> asRuntimeUser(idOf(owner), () -> jdbc.sql("""
+				insert into public.chat_invites (group_id, user_id, invited_by) values (:g, :u, :me)
+				""").param("g", groupId).param("u", idOf(outsider)).param("me", idOf(owner)).update()),
+				"quem administra também não convida um desconhecido direto no banco");
 		// Quem tem convite vê o grupo privado; quem não tem, não.
 		int visible = asRuntimeUser(idOf(caio), () -> jdbc.sql("select count(*) from public.chat_groups where id = :g")
 				.param("g", groupId).query(Integer.class).single());
@@ -1062,18 +1063,19 @@ class GroupIntegrationTest {
 	}
 
 	@Test
-	void oldAddByEmailRouteNowSendsAnInvite() {
+	void emailInviteIsClosedAndAConnectionCanStillBeInvited() {
 		String owner = member(), friend = member();
 		UUID groupId = id(newGroup(owner, "public"));
-		asRuntimeUser(idOf(owner), () -> groups.addByEmail(owner, groupId, Map.of("email", emailOf(friend).toUpperCase())));
+		AuthException byEmail = assertThrows(AuthException.class,
+				() -> asRuntimeUser(idOf(owner), () -> groups.addByEmail(owner, groupId, Map.of("email", emailOf(friend).toUpperCase()))));
+		assertEquals(403, byEmail.status());
+		assertEquals(List.of(), groups.inviteCandidates(owner, groupId, emailOf(friend)));
+		assertEquals(List.of(), groups.myInvites(friend));
+
+		connect(owner, friend);
+		groups.invite(owner, groupId, Map.of("userId", idOf(friend).toString()));
 		assertFalse(isMember(owner, groupId, friend));
 		assertEquals(1, groups.myInvites(friend).size());
-		assertThrows(AuthException.class, () -> groups.addByEmail(owner, groupId, Map.of("email", "ninguem@example.invalid")));
-
-		// O e-mail exato também acha a pessoa na busca de convite.
-		assertEquals(idOf(friend), groups.inviteCandidates(owner, groupId, emailOf(friend)).get(0).get("id"));
-
-		// Export da conta (LGPD) traz o convite recebido.
 		assertEquals(1, ((List<?>) account.export(friend).get("groupInvitesReceived")).size());
 	}
 

@@ -32,8 +32,6 @@ public class SocialService {
 	static final String FEATURE = "groups";
 	/** Teto de perfis seguidos por conta (bem acima do uso normal; segura robô). */
 	static final int MAX_FOLLOWING = 2000;
-	static final int MIN_QUERY = 2;
-	static final int MAX_QUERY = 60;
 	static final int MAX_BADGES = 60;
 	static final int PROFILE_BOOKS = 12;
 	/** Números que a vitrine aceita (o resto é ignorado). */
@@ -177,14 +175,14 @@ public class SocialService {
 		return repository.following(viewer, userId, limit(limit), offset(offset));
 	}
 
+	/**
+	 * A busca por nome está fechada: um desconhecido não pode ser achado para seguir,
+	 * mandar mensagem ou receber convite. A rota continua para o site antigo, e devolve lista vazia.
+	 */
 	@Transactional(readOnly = true)
 	public List<Map<String, Object>> search(String token, String query) {
-		UUID viewer = requireUser(token);
-		String q = query == null ? "" : query.trim();
-		if (q.length() < MIN_QUERY) return List.of();
-		if (q.length() > MAX_QUERY) q = q.substring(0, MAX_QUERY);
-		limits.check("people-search:" + viewer, 60, Duration.ofMinutes(1));
-		return repository.search(viewer, q, 20);
+		requireUser(token);
+		return List.of();
 	}
 
 	@Transactional(readOnly = true)
