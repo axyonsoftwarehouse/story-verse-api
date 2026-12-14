@@ -153,9 +153,6 @@ class ShopCosmeticsIntegrationTest {
 		List<Map<String, Object>> followers = asUser(b, () -> social.followers(b, b, 20, 0));
 		assertDressed(shop, rowOf(followers, "id", a).get("cosmetics"));
 
-		List<Map<String, Object>> found = asUser(b, () -> social.search(b, name, 10));
-		assertDressed(shop, rowOf(found, "id", a).get("cosmetics"));
-
 		List<Map<String, Object>> following = asUser(b, () -> social.following(b, a, 20, 0));
 		assertNotNull(rowOf(following, "id", b).get("cosmetics"));
 	}

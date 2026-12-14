@@ -166,7 +166,7 @@ public class GroupController {
 		service.declineInvite(AuthTokens.bearer(authorization), id);
 	}
 
-	/** Quem administra procura pelo nome quem convidar. */
+	/** Busca de convite fechada: sempre lista vazia. */
 	@GetMapping("/{id}/invite-candidates")
 	public List<Map<String, Object>> inviteCandidates(
 			@PathVariable UUID id,
@@ -199,7 +199,7 @@ public class GroupController {
 		service.cancelInvite(AuthTokens.bearer(authorization), id, userId);
 	}
 
-	/** Versão antiga do site: pelo e-mail da conta; agora vira convite. */
+	/** Versão antiga do site. Recusada: não dá para achar uma conta pelo e-mail. */
 	@PostMapping("/{id}/members")
 	public Map<String, Object> addMember(
 			@PathVariable UUID id,

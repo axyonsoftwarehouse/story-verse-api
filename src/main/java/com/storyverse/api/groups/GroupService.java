@@ -542,32 +542,20 @@ public class GroupService {
 
 	/* ------------------------------ Convites ------------------------------ */
 
-	/**
-	 * Antigo "adicionar pelo e-mail": agora manda convite (a pessoa aceita ou recusa). Fica para
-	 * a versão do site que ainda chama esta rota.
-	 */
+	/** Rota antiga do site (convidar pelo e-mail). Fechada: o e-mail não acha mais conta nenhuma. */
 	@Transactional
 	public Map<String, Object> addByEmail(String token, UUID id, Map<String, Object> body) {
 		UUID userId = requireUser(token);
 		requireManager(id, userId);
-		String email = text(body.get("email"));
-		if (email == null || email.length() > 254 || !email.contains("@")) throw new AuthException(400, "Digite o e-mail da conta da pessoa.");
-		UUID target = users.findByEmail(email.trim().toLowerCase(java.util.Locale.ROOT)).map(com.storyverse.api.auth.User::id)
-				.orElseThrow(() -> new AuthException(404, "Não encontramos uma conta com esse e-mail."));
-		sendInvite(userId, id, target);
-		return group(userId, id);
+		throw new AuthException(403, "Não dá para convidar pelo e-mail. Convide uma conexão.");
 	}
 
-	/** Quem administra procura pelo nome (ou e-mail exato) quem convidar. */
+	/** Busca por nome fechada. Quem administra convida a partir das próprias conexões, sem varrer as contas. */
 	@Transactional(readOnly = true)
 	public List<Map<String, Object>> inviteCandidates(String token, UUID id, String query) {
 		UUID userId = requireUser(token);
 		requireManager(id, userId);
-		String q = text(query);
-		if (q == null || q.length() < 2) return List.of();
-		if (q.length() > 80) throw new AuthException(400, "Busca grande demais.");
-		limits.check("group-invite-search:" + userId, 60, Duration.ofMinutes(1));
-		return repository.inviteCandidates(userId, id, q, 20);
+		return List.of();
 	}
 
 	/** Convida uma pessoa; ela recebe o aviso no sininho e o convite na lista de grupos. */
@@ -585,6 +573,9 @@ public class GroupService {
 		if (target.equals(userId)) throw new AuthException(400, "Você já está no grupo.");
 		var existing = repository.membership(id, target);
 		if (existing.isPresent() && existing.get().get("banned_at") == null) throw new AuthException(409, "Essa pessoa já está no grupo.");
+		if (!repository.areConnected(userId, target)) {
+			throw new AuthException(403, "Só dá para convidar uma conexão: vocês precisam se seguir.");
+		}
 		if (repository.countMembers(id) >= MAX_MEMBERS) throw new AuthException(409, "Este grupo está cheio.");
 		limits.check("group-invite:" + userId, 30, Duration.ofHours(1));
 		repository.insertInvite(id, target, userId);

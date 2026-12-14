@@ -296,27 +296,15 @@ public class GroupRepository {
 			       public.user_cosmetics(u.id) as cosmetics
 			""";
 
-	/**
-	 * Pessoas para convidar: parte do nome ou o e-mail exato da conta. Diz quem já está no grupo
-	 * e quem já tem convite esperando.
-	 */
-	public List<Map<String, Object>> inviteCandidates(UUID viewer, UUID groupId, String query, int limit) {
-		String pattern = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-		return DbRows.list(jdbc, "select u.id,\n" + FACE + """
-				       , exists (select 1 from public.chat_members m
-				                  where m.group_id = :group and m.user_id = u.id and m.banned_at is null) as is_member,
-				         exists (select 1 from public.chat_invites i where i.group_id = :group and i.user_id = u.id) as invited
-				  from auth.users u
-				 where u.id <> :viewer
-				   and (coalesce(u.raw_user_meta_data->>'name', '') ilike :pattern or lower(u.email) = lower(:query))
-				 order by lower(u.email) = lower(:query) desc,
-				          (select count(*) from public.user_follows f where f.followee_id = u.id) desc,
-				          u.raw_user_meta_data->>'name', u.id
-				 limit :limit
-				""", Map.of("viewer", viewer, "group", groupId, "pattern", pattern, "query", query, "media", media, "limit", limit));
+	/** Os dois se seguem (conexão). */
+	public boolean areConnected(UUID a, UUID b) {
+		return jdbc.sql("""
+				select exists (select 1 from public.user_follows where follower_id = :a and followee_id = :b)
+				   and exists (select 1 from public.user_follows where follower_id = :b and followee_id = :a)
+				""").param("a", a).param("b", b).query(Boolean.class).single();
 	}
 
-	/** Cria o convite (a RLS confere quem convida). false se já havia convite esperando. */
+	/** Cria o convite (a RLS confere quem convida e se os dois se seguem). false se já havia convite esperando. */
 	public boolean insertInvite(UUID groupId, UUID userId, UUID invitedBy) {
 		return jdbc.sql("""
 				insert into public.chat_invites (group_id, user_id, invited_by)

@@ -29,7 +29,7 @@ public class SocialController {
 		this.service = service;
 	}
 
-	/** Busca por nome ({@code q} com 2+ letras). */
+	/** Busca por nome fechada: sempre lista vazia. O parâmetro {@code q} é ignorado. */
 	@GetMapping("/people")
 	public List<Map<String, Object>> search(
 			@RequestParam(required = false) String q,

@@ -178,15 +178,12 @@ class SocialIntegrationTest {
 	}
 
 	@Test
-	void searchFindsByNameNotEmail() {
+	void searchByNameIsClosed() {
 		String tag = UUID.randomUUID().toString().substring(0, 8);
 		String ana = person("Ana " + tag);
-		String bia = person("Bia " + tag);
-		List<Map<String, Object>> found = social.search(ana, tag);
-		assertEquals(List.of(idOf(bia)), found.stream().map(r -> r.get("id")).toList(), "acha pelo nome e não traz a própria conta");
-		assertEquals(List.of(), social.search(ana, "a"), "busca curta demais não lista ninguém");
-		assertEquals(List.of(), social.search(ana, "example.invalid"), "e-mail não é buscável");
-		assertEquals(List.of(), social.search(ana, "%"), "curinga do LIKE é texto comum");
+		person("Bia " + tag);
+		assertEquals(List.of(), social.search(ana, tag), "ninguém é achado pelo nome");
+		assertEquals(List.of(), social.search(ana, "example.invalid"));
 	}
 
 	@Test
@@ -199,25 +196,22 @@ class SocialIntegrationTest {
 		String capa = "https://api.example.test/api/v1/storage/public/profile-media/" + anaId + "/cover.png";
 		setCover(anaId, capa);
 
-		assertEquals(capa, social.search(caio, tag).get(0).get("cover"), "a busca devolve a capa para o card");
-		assertNull(social.search(caio, tag).get(0).get("shop_cover"), "sem item da loja, nenhuma capa comprada");
+		assertEquals(List.of(), social.search(caio, tag), "não dá para achar a capa de alguém pela busca de nome");
 
 		social.follow(bia, anaId);
 		List<Map<String, Object>> seguindo = social.following(bia, idOf(bia), null, null);
 		assertEquals(capa, seguindo.get(0).get("cover"), "a lista de quem a pessoa segue também traz a capa");
+		assertNull(seguindo.get(0).get("shop_cover"), "sem item da loja, nenhuma capa comprada");
 
 		// Arquivo fora da pasta da pessoa não vale: a capa tem de ser mídia dela.
 		setCover(anaId, "https://outro.example/qualquer.png");
-		assertNull(social.search(caio, tag).get(0).get("cover"), "capa de outro host é ignorada");
+		assertNull(social.following(bia, idOf(bia), null, null).get(0).get("cover"), "capa de outro host é ignorada");
 
-		// Perfil privado: some da busca de quem não segue; quem segue continua achando e vendo a capa.
 		setCover(anaId, capa);
 		social.savePrivacy(ana, Map.of("private", true));
-		assertTrue(social.search(caio, tag).stream().noneMatch(r -> anaId.equals(r.get("id"))),
-				"perfil privado não aparece na busca de quem não segue");
-		Map<String, Object> vistoPeloSeguidor = social.search(bia, tag).get(0);
-		assertEquals(Boolean.TRUE, vistoPeloSeguidor.get("is_private"), "quem já segue vê o selo de perfil privado");
-		assertEquals(capa, vistoPeloSeguidor.get("cover"), "quem segue continua vendo a capa");
+		assertEquals(List.of(), social.search(bia, tag));
+		assertEquals(capa, social.profile(bia, anaId).get("cover"), "quem segue continua vendo a capa no perfil");
+		assertEquals(Boolean.TRUE, social.profile(bia, anaId).get("is_private"), "quem já segue vê o selo de perfil privado");
 		assertEquals(capa, social.profile(ana, anaId).get("cover"), "o dono vê a própria capa no perfil");
 	}
 
@@ -396,7 +390,7 @@ class SocialIntegrationTest {
 		assertEquals(Boolean.FALSE, asked.get("is_following"));
 		assertEquals(Boolean.TRUE, asked.get("requested"));
 		assertEquals(1L, number(asked, "followers"), "o pedido não conta como seguidor");
-		assertEquals(List.of(), social.search(bia, "Ana Privada"), "perfil privado não aparece na busca de quem não segue");
+		assertEquals(List.of(), social.search(bia, "Ana Privada"), "não dá para achar a pessoa pelo nome");
 		// Pedir de novo não duplica nem repete o aviso.
 		social.follow(bia, anaId);
 
@@ -413,10 +407,9 @@ class SocialIntegrationTest {
 		assertTrue(bellOf(ana, "follow").stream().noneMatch(n -> biaId.equals(n.get("actor_id"))), "pedido não avisa como se já seguisse");
 
 		social.acceptRequest(ana, biaId);
-		Map<String, Object> achada = social.search(bia, "Ana Privada").get(0);
-		assertEquals(Boolean.TRUE, achada.get("is_private"), "quem já segue acha o perfil privado e vê o selo");
-		assertEquals(Boolean.TRUE, achada.get("is_following"));
+		assertEquals(List.of(), social.search(bia, "Ana Privada"));
 		Map<String, Object> after = social.profile(bia, anaId);
+		assertEquals(Boolean.TRUE, after.get("is_private"), "quem já segue vê o selo de perfil privado");
 		assertEquals(Boolean.TRUE, after.get("is_following"));
 		assertEquals(Boolean.FALSE, after.get("requested"));
 		assertEquals(Boolean.TRUE, after.get("content_visible"));
